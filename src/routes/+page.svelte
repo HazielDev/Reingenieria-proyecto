@@ -1,230 +1,379 @@
 <script>
-	// Tester beta de la API. Todo pasa por fetch a /api con la cookie de
-	// sesión, así que no hay que manejar tokens a mano.
+  // --- ESTADO DE AUTENTICACIÓN ---
+  let isAuthenticated = $state(false);
+  let loginUser = $state('');
+  let loginPass = $state('');
 
-	let respuesta = $state(null);
-	let estado = $state('');
-	let cargando = $state(false);
-	let sesion = $state(null);
+  function handleLogin() {
+    if (loginUser !== '' && loginPass !== '') {
+      isAuthenticated = true; 
+    } else {
+      alert("⚠️ INGRESA USUARIO Y CONTRASEÑA");
+    }
+  }
 
-	async function llamar(metodo, ruta, cuerpo) {
-		cargando = true;
-		estado = `${metodo} ${ruta}`;
-		try {
-			const r = await fetch(ruta, {
-				method: metodo,
-				headers: cuerpo ? { 'content-type': 'application/json' } : {},
-				body: cuerpo ? JSON.stringify(cuerpo) : undefined
-			});
-			estado = `${r.status} ${r.statusText} — ${metodo} ${ruta}`;
-			respuesta = r.status === 204 ? { ok: true, sin_contenido: true } : await r.json();
-			return respuesta;
-		} catch (e) {
-			estado = `Error de red — ${metodo} ${ruta}`;
-			respuesta = { error: String(e) };
-		} finally {
-			cargando = false;
-		}
-	}
+  function handleLogout() {
+    isAuthenticated = false;
+    activeTab = 'dashboard';
+  }
 
-	async function verSesion() {
-		const r = await fetch('/api/auth/yo');
-		sesion = r.ok ? (await r.json()).datos : null;
-	}
+  // --- NAVEGACIÓN ---
+  let activeTab = $state('inventory'); 
+  function changeTab(tab) { activeTab = tab; }
 
-	$effect(() => {
-		verSesion();
-	});
+  // --- DATOS SIMULADOS (Reactivos) ---
+  let categories = $state([
+    { id: 1, name: 'Comida Rápida', desc: 'Alimentos preparados' },
+    { id: 2, name: 'Bebidas', desc: 'Refrescos y jugos' },
+  ]);
 
-	// --- formularios ---
-	let login = $state({ email: '', password: '' });
-	let registro = $state({ nombre: '', email: '', password: '' });
-	let categoria = $state({ nombre: '', descripcion: '' });
-	let producto = $state({ categoria_id: '', nombre: '', precio_compra: '', precio_venta: '', stock_actual: '' });
-	let venta = $state({ producto_id: '', cantidad: '1', metodo_pago: 'efectivo', monto_recibido: '' });
-	let busqueda = $state('');
-	let codigo = $state('');
+  let products = $state([
+    { id: 1, name: 'Chili Dogs', stock: 50, price: 35.00 },
+    { id: 2, name: 'Bebida Azul', stock: 12, price: 18.00 },
+  ]);
 
-	const num = (v) => (v === '' ? undefined : Number(v));
+  let purchases = $state([
+    { id: 1, product: 'Bebida Azul', qty: 24, cost: 12.50, date: '2026-08-13' }
+  ]);
 
-	async function hacerLogin() {
-		await llamar('POST', '/api/auth/login', login);
-		await verSesion();
-	}
+  let reviews = $state([
+    { id: 1, product: 'Chili Dogs', rating: 5, comment: 'Excelente calidad' }
+  ]);
 
-	async function hacerRegistro() {
-		await llamar('POST', '/api/auth/registro', registro);
-		await verSesion();
-	}
+  let users = $state([
+    { id: 1, name: 'Admin', role: 'Administrador', email: 'admin@tienda.com' }
+  ]);
 
-	async function hacerLogout() {
-		await llamar('POST', '/api/auth/logout');
-		await verSesion();
-	}
+  let cart = $state([]); 
+  let searchInput = $state(''); 
+  let cartTotal = $derived(cart.reduce((total, item) => total + (item.qty * item.price), 0));
 
-	const crearCategoria = () =>
-		llamar('POST', '/api/categorias', {
-			nombre: categoria.nombre,
-			descripcion: categoria.descripcion || undefined
-		});
+  // --- ESTADO DE MODALES ---
+  let showProductModal = $state(false);
+  let showCatModal = $state(false);
+  let showPurchaseModal = $state(false);
+  let showUserModal = $state(false);
+  let showOpinionModal = $state(false);
 
-	const crearProducto = () =>
-		llamar('POST', '/api/productos', {
-			categoria_id: num(producto.categoria_id),
-			nombre: producto.nombre,
-			precio_compra: num(producto.precio_compra),
-			precio_venta: num(producto.precio_venta),
-			stock_actual: num(producto.stock_actual)
-		});
+  // --- VARIABLES TEMPORALES PARA FORMULARIOS ---
+  let tempName = $state(''); let tempDesc = $state(''); 
+  let tempQty = $state(1); let tempCost = $state(0);
+  
+  // Para Productos
+  let newProdName = $state(''); let newProdStock = $state(1); let newProdPrice = $state(0.00);
+  // Para Usuarios
+  let newUserName = $state(''); let newUserRole = $state('Cajero'); let newUserEmail = $state('');
+  // Para Opiniones
+  let newOpProduct = $state(''); let newOpRating = $state(5); let newOpComment = $state('');
 
-	const crearVenta = () =>
-		llamar('POST', '/api/ventas', {
-			items: [{ producto_id: num(venta.producto_id), cantidad: num(venta.cantidad) }],
-			metodo_pago: venta.metodo_pago,
-			monto_recibido: num(venta.monto_recibido)
-		});
+  // --- FUNCIONES DE GUARDADO ---
+  function saveCategory() {
+    if(tempName) { categories.push({id: categories.length + 1, name: tempName, desc: tempDesc}); showCatModal=false; tempName=''; tempDesc=''; }
+  }
+  
+  function savePurchase() {
+    if(tempName) { purchases.push({id: purchases.length + 1, product: tempName, qty: tempQty, cost: tempCost, date: new Date().toISOString().split('T')[0]}); showPurchaseModal=false; tempName=''; }
+  }
+
+  function saveProduct() {
+    if(newProdName) {
+      products.push({ id: products.length + 1, name: newProdName, stock: newProdStock, price: newProdPrice });
+      showProductModal = false; newProdName = ''; newProdStock = 1; newProdPrice = 0;
+    }
+  }
+
+  function saveUser() {
+    if(newUserName && newUserEmail) {
+      users.push({ id: users.length + 1, name: newUserName, role: newUserRole, email: newUserEmail });
+      showUserModal = false; newUserName = ''; newUserEmail = ''; newUserRole = 'Cajero';
+    }
+  }
+
+  function saveOpinion() {
+    if(newOpProduct && newOpComment) {
+      reviews.push({ id: reviews.length + 1, product: newOpProduct, rating: newOpRating, comment: newOpComment });
+      showOpinionModal = false; newOpProduct = ''; newOpComment = ''; newOpRating = 5;
+    }
+  }
+
+  // --- LÓGICA DE CAJA (Ventas) ---
+  function handleScan(event) {
+    if (event.key === 'Enter' && searchInput.trim() !== '') {
+      let query = searchInput.toLowerCase().trim();
+      let found = products.find(p => p.id.toString() === query || p.name.toLowerCase().includes(query));
+      if (found) {
+        let existing = cart.find(i => i.id === found.id);
+        if (existing) existing.qty += 1; 
+        else cart.push({ id: found.id, name: found.name, qty: 1, price: found.price });
+      } else alert("❌ NO ENCONTRADO");
+      searchInput = ''; 
+    }
+  }
+  function checkout() {
+    if (cart.length > 0) { alert(`✅ VENTA REGISTRADA\nTotal: $${cartTotal.toFixed(2)}`); cart = []; } 
+    else alert("⚠️ CARRITO VACÍO");
+  }
 </script>
 
-<svelte:head><title>Santiago Shop — Tester API</title></svelte:head>
+<div class="pixel-app">
+  
+  {#if !isAuthenticated}
+    <!-- PANTALLA DE LOGIN -->
+    <div class="login-container">
+      <div class="pixel-panel login-box">
+        <h1 class="text-blue title-retro">SUPER INVENTARIO</h1>
+        <h2>ACCESO AL SISTEMA</h2>
+        <div class="form-group">
+          <label>USUARIO:</label>
+          <input type="text" class="pixel-input" bind:value={loginUser} placeholder="Escribe algo..." />
+        </div>
+        <div class="form-group">
+          <label>CONTRASEÑA:</label>
+          <input type="password" class="pixel-input" bind:value={loginPass} placeholder="****" />
+        </div>
+        <button class="pixel-btn-add w-full" on:click={handleLogin}>ENTRAR (START)</button>
+      </div>
+    </div>
 
-<main>
-	<header>
-		<h1>Santiago Shop <small>tester de API (beta)</small></h1>
-		<div class="sesion">
-			{#if sesion}
-				<span><b>{sesion.nombre}</b> · {sesion.rol} · id {sesion.id}</span>
-				<button onclick={hacerLogout}>Salir</button>
-			{:else}
-				<span class="apagado">sin sesión</span>
-			{/if}
-		</div>
-	</header>
+  {:else}
+    <!-- SISTEMA PRINCIPAL -->
+    <header class="pixel-header">
+      <h1>Super Inventario V3.0</h1>
+      <div class="tabs">
+        <button class:active={activeTab === 'dashboard'} on:click={() => changeTab('dashboard')}>REPORTES</button>
+        <button class:active={activeTab === 'inventory'} on:click={() => changeTab('inventory')}>PRODUCTOS</button>
+        <button class:active={activeTab === 'categories'} on:click={() => changeTab('categories')}>CATEGORÍAS</button>
+        <button class:active={activeTab === 'purchases'} on:click={() => changeTab('purchases')}>COMPRAS</button>
+        <button class:active={activeTab === 'pos'} on:click={() => changeTab('pos')}>VENTAS (CAJA)</button>
+        <button class:active={activeTab === 'opinions'} on:click={() => changeTab('opinions')}>OPINIONES</button>
+        <button class:active={activeTab === 'users'} on:click={() => changeTab('users')}>USUARIOS</button>
+        <button class="btn-logout" on:click={handleLogout}>SALIR</button>
+      </div>
+    </header>
 
-	<div class="columnas">
-		<section class="panel">
-			<h2>Sesión</h2>
-			<div class="caja">
-				<b>Login</b>
-				<input placeholder="email" bind:value={login.email} />
-				<input placeholder="password" type="password" bind:value={login.password} />
-				<button onclick={hacerLogin}>POST /api/auth/login</button>
-			</div>
-			<div class="caja">
-				<b>Registro</b>
-				<small class="apagado">El primer usuario del sistema nace como admin.</small>
-				<input placeholder="nombre" bind:value={registro.nombre} />
-				<input placeholder="email" bind:value={registro.email} />
-				<input placeholder="password (mín. 8)" type="password" bind:value={registro.password} />
-				<button onclick={hacerRegistro}>POST /api/auth/registro</button>
-			</div>
+    <main class="pixel-content">
+      
+      <!-- REPORTES -->
+      {#if activeTab === 'dashboard'}
+        <div class="pixel-panel">
+          <h2>Dashboard y Métricas</h2>
+          <div class="dashboard-grid">
+            <div class="retro-card"><h3>TOTAL PRODUCTOS</h3><p class="metric text-blue">{products.length}</p></div>
+            <div class="retro-card"><h3>TOTAL USUARIOS</h3><p class="metric text-green">{users.length}</p></div>
+            <div class="retro-card"><h3>ALERTAS STOCK</h3><p class="metric text-red">{products.filter(p => p.stock <= 5).length}</p></div>
+          </div>
+        </div>
+      {/if}
 
-			<h2>Consultas</h2>
-			<div class="botones">
-				<button onclick={() => llamar('GET', '/api')}>GET /api</button>
-				<button onclick={() => llamar('GET', '/api/auth/yo')}>/auth/yo</button>
-				<button onclick={() => llamar('GET', '/api/categorias?con_conteo=true')}>/categorias</button>
-				<button onclick={() => llamar('GET', '/api/productos')}>/productos</button>
-				<button onclick={() => llamar('GET', '/api/productos?bajo_stock=true')}>/productos bajo stock</button>
-				<button onclick={() => llamar('GET', '/api/usuarios')}>/usuarios</button>
-				<button onclick={() => llamar('GET', '/api/ventas')}>/ventas</button>
-				<button onclick={() => llamar('GET', '/api/compras')}>/compras</button>
-				<button onclick={() => llamar('GET', '/api/reportes/ventas')}>/reportes/ventas</button>
-				<button onclick={() => llamar('GET', '/api/reportes/inventario')}>/reportes/inventario</button>
-			</div>
-			<div class="caja fila">
-				<input placeholder="buscar productos" bind:value={busqueda} />
-				<button onclick={() => llamar('GET', `/api/productos?buscar=${encodeURIComponent(busqueda)}`)}>Buscar</button>
-			</div>
-			<div class="caja fila">
-				<input placeholder="código de barras" bind:value={codigo} />
-				<button onclick={() => llamar('GET', `/api/productos/codigo/${encodeURIComponent(codigo)}`)}>Escanear</button>
-			</div>
-		</section>
+      <!-- PRODUCTOS -->
+      {#if activeTab === 'inventory'}
+        <div class="pixel-panel">
+          <h2>Catálogo de Productos</h2>
+          <button class="pixel-btn-add mb-4" on:click={() => showProductModal = true}>+ NUEVO PRODUCTO</button>
+          <table class="pixel-table">
+            <thead><tr><th>ID</th><th>PRODUCTO</th><th>STOCK</th><th>PRECIO</th></tr></thead>
+            <tbody>
+              {#each products as p} <tr><td>#{p.id}</td><td>{p.name}</td><td class={p.stock<=5?'text-red font-bold':''}>{p.stock}</td><td>${p.price.toFixed(2)}</td></tr> {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
 
-		<section class="panel">
-			<h2>Altas</h2>
-			<div class="caja">
-				<b>Categoría</b>
-				<input placeholder="nombre" bind:value={categoria.nombre} />
-				<input placeholder="descripción" bind:value={categoria.descripcion} />
-				<button onclick={crearCategoria}>POST /api/categorias</button>
-			</div>
-			<div class="caja">
-				<b>Producto</b>
-				<input placeholder="categoria_id" bind:value={producto.categoria_id} />
-				<input placeholder="nombre" bind:value={producto.nombre} />
-				<input placeholder="precio_compra" bind:value={producto.precio_compra} />
-				<input placeholder="precio_venta" bind:value={producto.precio_venta} />
-				<input placeholder="stock_actual" bind:value={producto.stock_actual} />
-				<button onclick={crearProducto}>POST /api/productos</button>
-			</div>
-			<div class="caja">
-				<b>Venta rápida (1 producto)</b>
-				<input placeholder="producto_id" bind:value={venta.producto_id} />
-				<input placeholder="cantidad" bind:value={venta.cantidad} />
-				<select bind:value={venta.metodo_pago}>
-					<option>efectivo</option>
-					<option>tarjeta</option>
-					<option>transferencia</option>
-				</select>
-				<input placeholder="monto_recibido (opcional)" bind:value={venta.monto_recibido} />
-				<button onclick={crearVenta}>POST /api/ventas</button>
-			</div>
-		</section>
+      <!-- CATEGORÍAS -->
+      {#if activeTab === 'categories'}
+        <div class="pixel-panel">
+          <h2>Gestión de Categorías</h2>
+          <button class="pixel-btn-add mb-4" on:click={() => showCatModal = true}>+ NUEVA CATEGORÍA</button>
+          <table class="pixel-table">
+            <thead><tr><th>ID</th><th>NOMBRE</th><th>DESCRIPCIÓN</th></tr></thead>
+            <tbody>
+              {#each categories as c} <tr><td>#{c.id}</td><td>{c.name}</td><td>{c.desc}</td></tr> {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
 
-		<section class="panel salida">
-			<h2>Respuesta</h2>
-			<p class="estado" class:cargando>{estado || 'Todavía no has llamado nada.'}</p>
-			<pre>{respuesta ? JSON.stringify(respuesta, null, 2) : ''}</pre>
-		</section>
-	</div>
-</main>
+      <!-- COMPRAS -->
+      {#if activeTab === 'purchases'}
+        <div class="pixel-panel">
+          <h2>Entradas de Mercancía</h2>
+          <button class="pixel-btn-add mb-4" on:click={() => showPurchaseModal = true}>+ REGISTRAR COMPRA</button>
+          <table class="pixel-table">
+            <thead><tr><th>ID</th><th>PRODUCTO</th><th>CANTIDAD</th><th>COSTO UNIT.</th><th>FECHA</th></tr></thead>
+            <tbody>
+              {#each purchases as c} <tr><td>#{c.id}</td><td>{c.product}</td><td>{c.qty} un.</td><td>${c.cost.toFixed(2)}</td><td>{c.date}</td></tr> {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+
+      <!-- OPINIONES -->
+      {#if activeTab === 'opinions'}
+        <div class="pixel-panel">
+          <h2>Opiniones de Productos</h2>
+          <button class="pixel-btn-add mb-4" on:click={() => showOpinionModal = true}>+ NUEVA OPINIÓN</button>
+          <table class="pixel-table">
+            <thead><tr><th>ID</th><th>PRODUCTO</th><th>CALIFICACIÓN</th><th>COMENTARIO</th></tr></thead>
+            <tbody>
+              {#each reviews as r} <tr><td>#{r.id}</td><td>{r.product}</td><td class="text-blue">{'⭐'.repeat(r.rating)}</td><td>{r.comment}</td></tr> {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+
+      <!-- USUARIOS -->
+      {#if activeTab === 'users'}
+        <div class="pixel-panel">
+          <h2>Usuarios del Sistema</h2>
+          <button class="pixel-btn-add mb-4" on:click={() => showUserModal = true}>+ NUEVO USUARIO</button>
+          <table class="pixel-table">
+            <thead><tr><th>ID</th><th>NOMBRE</th><th>ROL</th><th>EMAIL</th></tr></thead>
+            <tbody>
+              {#each users as u} <tr><td>#{u.id}</td><td>{u.name}</td><td>{u.role}</td><td>{u.email}</td></tr> {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+
+      <!-- VENTAS (CAJA) -->
+      {#if activeTab === 'pos'}
+        <div class="pixel-panel pos-layout">
+          <div class="pos-left">
+            <h2>Terminal de Ventas</h2>
+            <input type="text" placeholder="ESCANEAR Y DAR ENTER..." class="pixel-input" bind:value={searchInput} on:keydown={handleScan}/>
+            <table class="pixel-table mt-4">
+              <thead><tr><th>CANT</th><th>PRODUCTO</th><th>SUBTOTAL</th></tr></thead>
+              <tbody>
+                {#each cart as item} <tr><td>{item.qty}x</td><td>{item.name}</td><td>${(item.qty * item.price).toFixed(2)}</td></tr> {/each}
+                {#if cart.length === 0} <tr><td colspan="3" style="text-align:center; color:gray;">🛒 Esperando productos...</td></tr> {/if}
+              </tbody>
+            </table>
+          </div>
+          <div class="pos-right">
+            <div class="total-box"><h3>TOTAL</h3><p class="total-amount">${cartTotal.toFixed(2)}</p></div>
+            <button class="pixel-btn-add w-full mt-4 bg-green-cobrar" on:click={checkout}>COBRAR</button>
+            <button class="pixel-btn-secondary w-full mt-2" on:click={() => cart = []}>CANCELAR</button>
+          </div>
+        </div>
+      {/if}
+
+    </main>
+
+    <!-- ZONA DE MODALES (VENTANAS EMERGENTES) -->
+    
+    <!-- Modal: Categorías -->
+    {#if showCatModal}
+      <div class="pixel-modal-overlay">
+        <div class="pixel-modal">
+          <h2>NUEVA CATEGORÍA</h2>
+          <div class="form-group"><label>NOMBRE:</label><input type="text" class="pixel-input" bind:value={tempName}/></div>
+          <div class="form-group"><label>DESCRIPCIÓN:</label><input type="text" class="pixel-input" bind:value={tempDesc}/></div>
+          <div class="modal-actions"><button class="pixel-btn-add" on:click={saveCategory}>GUARDAR</button><button class="pixel-btn-secondary" on:click={() => showCatModal=false}>CERRAR</button></div>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Modal: Compras -->
+    {#if showPurchaseModal}
+      <div class="pixel-modal-overlay">
+        <div class="pixel-modal">
+          <h2>REGISTRAR COMPRA</h2>
+          <div class="form-group"><label>PRODUCTO:</label><input type="text" class="pixel-input" bind:value={tempName}/></div>
+          <div class="form-group"><label>CANTIDAD COMPRADA:</label><input type="number" class="pixel-input" bind:value={tempQty}/></div>
+          <div class="form-group"><label>COSTO PROVEEDOR ($):</label><input type="number" class="pixel-input" bind:value={tempCost}/></div>
+          <div class="modal-actions"><button class="pixel-btn-add" on:click={savePurchase}>GUARDAR</button><button class="pixel-btn-secondary" on:click={() => showPurchaseModal=false}>CERRAR</button></div>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Modal: Productos -->
+    {#if showProductModal}
+      <div class="pixel-modal-overlay">
+        <div class="pixel-modal">
+          <h2>NUEVO PRODUCTO</h2>
+          <div class="form-group"><label>NOMBRE DEL PRODUCTO:</label><input type="text" class="pixel-input" bind:value={newProdName} placeholder="Ej. Refresco"/></div>
+          <div style="display: flex; gap: 15px;">
+            <div class="form-group" style="flex: 1;"><label>STOCK INICIAL:</label><input type="number" class="pixel-input" bind:value={newProdStock} min="0"/></div>
+            <div class="form-group" style="flex: 1;"><label>PRECIO ($):</label><input type="number" class="pixel-input" bind:value={newProdPrice} step="0.5" min="0"/></div>
+          </div>
+          <div class="modal-actions"><button class="pixel-btn-add" on:click={saveProduct}>GUARDAR</button><button class="pixel-btn-secondary" on:click={() => showProductModal=false}>CERRAR</button></div>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Modal: Usuarios -->
+    {#if showUserModal}
+      <div class="pixel-modal-overlay">
+        <div class="pixel-modal">
+          <h2>CREAR USUARIO</h2>
+          <div class="form-group"><label>NOMBRE:</label><input type="text" class="pixel-input" bind:value={newUserName}/></div>
+          <div class="form-group"><label>ROL:</label><select class="pixel-input" bind:value={newUserRole}><option value="Cajero">Cajero</option><option value="Administrador">Administrador</option></select></div>
+          <div class="form-group"><label>EMAIL:</label><input type="email" class="pixel-input" bind:value={newUserEmail}/></div>
+          <div class="modal-actions"><button class="pixel-btn-add" on:click={saveUser}>GUARDAR</button><button class="pixel-btn-secondary" on:click={() => showUserModal=false}>CERRAR</button></div>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Modal: Opiniones -->
+    {#if showOpinionModal}
+      <div class="pixel-modal-overlay">
+        <div class="pixel-modal">
+          <h2>NUEVA OPINIÓN</h2>
+          <div class="form-group"><label>PRODUCTO:</label><input type="text" class="pixel-input" bind:value={newOpProduct} placeholder="Ej. Chili Dogs"/></div>
+          <div class="form-group"><label>CALIFICACIÓN (1 a 5):</label><input type="number" class="pixel-input" bind:value={newOpRating} min="1" max="5"/></div>
+          <div class="form-group"><label>COMENTARIO:</label><input type="text" class="pixel-input" bind:value={newOpComment}/></div>
+          <div class="modal-actions"><button class="pixel-btn-add" on:click={saveOpinion}>GUARDAR</button><button class="pixel-btn-secondary" on:click={() => showOpinionModal=false}>CERRAR</button></div>
+        </div>
+      </div>
+    {/if}
+  {/if}
+</div>
 
 <style>
-	:global(body) {
-		margin: 0;
-		background: #14161a;
-		color: #e7e9ee;
-		font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
-	}
-	main { padding: 1.25rem; max-width: 1400px; margin: 0 auto; }
-	header {
-		display: flex; flex-wrap: wrap; gap: 1rem;
-		justify-content: space-between; align-items: center;
-		border-bottom: 1px solid #2a2e37; padding-bottom: .75rem; margin-bottom: 1rem;
-	}
-	h1 { font-size: 1.25rem; margin: 0; }
-	h1 small { font-weight: 400; color: #8b93a3; font-size: .8rem; }
-	h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: #8b93a3; margin: 1.25rem 0 .5rem; }
-	h2:first-child { margin-top: 0; }
-	.sesion { display: flex; align-items: center; gap: .75rem; }
-	.apagado { color: #8b93a3; }
+  @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 
-	.columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
-	.panel { min-width: 0; }
-
-	.caja { display: flex; flex-direction: column; gap: .4rem; background: #1b1e25; border: 1px solid #2a2e37; border-radius: 8px; padding: .75rem; margin-bottom: .6rem; }
-	.caja.fila { flex-direction: row; }
-	.caja.fila input { flex: 1; }
-	.botones { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }
-
-	input, select {
-		background: #14161a; color: inherit; font: inherit;
-		border: 1px solid #333944; border-radius: 6px; padding: .4rem .55rem; min-width: 0;
-	}
-	input:focus, select:focus { outline: 2px solid #4c8dff; outline-offset: -1px; }
-
-	button {
-		background: #2b3442; color: #e7e9ee; font: inherit;
-		border: 1px solid #3a465a; border-radius: 6px; padding: .4rem .7rem; cursor: pointer;
-	}
-	button:hover { background: #35415380; border-color: #4c8dff; }
-
-	.salida pre {
-		background: #0f1115; border: 1px solid #2a2e37; border-radius: 8px;
-		padding: .75rem; margin: 0; max-height: 70vh; overflow: auto;
-		font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word;
-	}
-	.estado { font: 12px ui-monospace, monospace; color: #8b93a3; margin: 0 0 .5rem; }
-	.estado.cargando { color: #4c8dff; }
+  :global(body) { background-color: #001133; margin: 0; padding: 0; font-family: 'Press Start 2P', monospace; color: #000; }
+  .pixel-app { max-width: 1200px; margin: 40px auto; padding: 20px; }
+  
+  .login-container { display: flex; justify-content: center; align-items: center; height: 80vh; }
+  .login-box { width: 400px; text-align: center; }
+  .title-retro { font-size: 24px; text-shadow: 2px 2px 0px #000; margin-bottom: 30px; }
+  
+  .pixel-header { background-color: #0044cc; color: white; padding: 20px; border: 6px solid #000; box-shadow: 8px 8px 0px #000; margin-bottom: 30px; text-align: center; }
+  .pixel-header h1 { font-size: 24px; text-shadow: 3px 3px 0px #000; margin-bottom: 25px; }
+  
+  .tabs { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+  .tabs button { background-color: #ffcc00; border: 4px solid #000; padding: 10px 12px; font-family: inherit; font-size: 9px; cursor: pointer; box-shadow: 4px 4px 0px #000; }
+  .tabs button:active, .tabs button.active { background-color: #ff9900; transform: translate(4px, 4px); box-shadow: 0px 0px 0px #000; }
+  .btn-logout { background-color: #ff0000 !important; color: white; }
+  
+  .pixel-content { background-color: #f0f0f0; padding: 30px; border: 6px solid #000; box-shadow: 8px 8px 0px #000; }
+  .pixel-panel h2 { font-size: 16px; border-bottom: 4px dashed #0044cc; padding-bottom: 15px; margin-bottom: 25px; color: #0044cc; }
+  
+  .pixel-btn-add, .pixel-btn-secondary { border: 4px solid #000; padding: 12px 15px; font-family: inherit; font-size: 10px; cursor: pointer; box-shadow: 4px 4px 0px #000; text-shadow: 1px 1px 0px #000; color: white; }
+  .pixel-btn-add { background-color: #00cc00; } .pixel-btn-secondary { background-color: #666; }
+  .pixel-btn-add:active, .pixel-btn-secondary:active { transform: translate(4px, 4px); box-shadow: 0px 0px 0px #000; }
+  .bg-green-cobrar { background-color: #00ff00; color: black; text-shadow: none; font-size: 14px; padding: 20px;}
+  .w-full { width: 100%; } .mb-4 { margin-bottom: 20px; } .mt-4 { margin-top: 15px; } .mt-2 { margin-top: 10px; }
+  
+  .pixel-table { width: 100%; border-collapse: collapse; background-color: white; }
+  .pixel-table th, .pixel-table td { border: 4px solid #000; padding: 12px; text-align: left; font-size: 9px; line-height: 1.5; }
+  .pixel-table th { background-color: #ff0000; color: white; text-shadow: 2px 2px 0px #000; }
+  
+  .pixel-input { width: 100%; padding: 15px; border: 4px solid #000; font-family: inherit; font-size: 10px; background-color: #fff; box-sizing: border-box; }
+  
+  .pos-layout { display: flex; gap: 30px; } .pos-left { flex: 2; } .pos-right { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; }
+  .total-box { background-color: #000; padding: 20px; border: 6px solid #555; text-align: center; }
+  .total-box h3 { margin: 0 0 10px 0; font-size: 14px; color: white; } .total-amount { font-size: 24px; margin: 0; color: #00ff00; text-shadow: 0 0 5px #00ff00; }
+  
+  .dashboard-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .retro-card { background-color: white; border: 4px solid #000; padding: 20px; text-align: center; box-shadow: 6px 6px 0px #000; }
+  .retro-card h3 { font-size: 10px; margin-top: 0; color: #555; }
+  .metric { font-size: 20px; margin: 15px 0 0 0; text-shadow: 1px 1px 0px #000; }
+  .text-blue { color: #0044cc; } .text-red { color: #ff0000; } .text-green { color: #00cc00; }
+  
+  .pixel-modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 17, 51, 0.8); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+  .pixel-modal { background-color: #f0f0f0; padding: 30px; border: 6px solid #000; box-shadow: 12px 12px 0px #000; width: 500px; max-width: 90%; }
+  .form-group { margin-bottom: 20px; text-align: left; } .form-group label { display: block; margin-bottom: 10px; font-size: 10px; color: #0044cc; }
+  .modal-actions { display: flex; gap: 15px; margin-top: 30px; }
 </style>
