@@ -15,12 +15,14 @@ import { CAMPOS_COMPRA, CAMPOS_COMPRA_DETALLE } from '$lib/server/constantes.js'
 /**
  * GET /api/compras — admin o cajero.
  * Filtros: ?desde= &hasta= &proveedor= &usuario_id= &pagina= &limite=
+ * Con ?detalle=true cada compra trae sus partidas.
  */
 export const GET = manejador(async ({ url, locals }) => {
 	soloPersonal(locals);
 	const pag = paginacion(url);
 
-	let consulta = supabase.from('compras').select(CAMPOS_COMPRA, { count: 'exact' });
+	const campos = url.searchParams.get('detalle') === 'true' ? CAMPOS_COMPRA_DETALLE : CAMPOS_COMPRA;
+	let consulta = supabase.from('compras').select(campos, { count: 'exact' });
 
 	const desde = fechaParam(url, 'desde');
 	if (desde) consulta = consulta.gte('fecha_compra', desde);
