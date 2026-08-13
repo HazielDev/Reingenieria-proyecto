@@ -17,7 +17,7 @@
 create or replace function crear_venta(
   p_usuario_id     bigint,
   p_items          jsonb,
-  p_metodo_pago    metodo_pago default 'efectivo',
+  p_metodo_pago    tipo_pago   default 'efectivo',
   p_monto_recibido numeric     default null
 )
 returns bigint
@@ -235,8 +235,8 @@ $$;
 
 -- Ventas agrupadas por día
 create or replace function reporte_ventas(
-  p_desde timestamptz default null,
-  p_hasta timestamptz default null
+  p_desde timestamp default null,
+  p_hasta timestamp default null
 )
 returns table (
   fecha           date,
@@ -250,7 +250,7 @@ security definer
 set search_path = public
 as $$
   select
-    (fecha_venta at time zone 'UTC')::date as fecha,
+    fecha_venta::date                       as fecha,
     count(*)                               as num_ventas,
     sum(total)                             as total,
     round(avg(total), 2)                   as ticket_promedio
@@ -264,8 +264,8 @@ $$;
 
 -- Productos más vendidos
 create or replace function reporte_top_productos(
-  p_desde  timestamptz default null,
-  p_hasta  timestamptz default null,
+  p_desde  timestamp default null,
+  p_hasta  timestamp default null,
   p_limite integer     default 10
 )
 returns table (
@@ -324,18 +324,18 @@ $$;
 -- ------------------------------------------------------------
 -- Permisos: sólo la llave secreta (service_role) puede ejecutarlas.
 -- ------------------------------------------------------------
-revoke all on function crear_venta(bigint, jsonb, metodo_pago, numeric)  from public, anon, authenticated;
+revoke all on function crear_venta(bigint, jsonb, tipo_pago, numeric)  from public, anon, authenticated;
 revoke all on function cancelar_venta(bigint)                            from public, anon, authenticated;
 revoke all on function crear_compra(bigint, jsonb, varchar, varchar)     from public, anon, authenticated;
-revoke all on function reporte_ventas(timestamptz, timestamptz)          from public, anon, authenticated;
-revoke all on function reporte_top_productos(timestamptz, timestamptz, integer) from public, anon, authenticated;
+revoke all on function reporte_ventas(timestamp, timestamp)          from public, anon, authenticated;
+revoke all on function reporte_top_productos(timestamp, timestamp, integer) from public, anon, authenticated;
 revoke all on function reporte_inventario()                              from public, anon, authenticated;
 
-grant execute on function crear_venta(bigint, jsonb, metodo_pago, numeric)  to service_role;
+grant execute on function crear_venta(bigint, jsonb, tipo_pago, numeric)  to service_role;
 grant execute on function cancelar_venta(bigint)                            to service_role;
 grant execute on function crear_compra(bigint, jsonb, varchar, varchar)     to service_role;
-grant execute on function reporte_ventas(timestamptz, timestamptz)          to service_role;
-grant execute on function reporte_top_productos(timestamptz, timestamptz, integer) to service_role;
+grant execute on function reporte_ventas(timestamp, timestamp)          to service_role;
+grant execute on function reporte_top_productos(timestamp, timestamp, integer) to service_role;
 grant execute on function reporte_inventario()                              to service_role;
 
 -- SOLO DESARROLLO: si vas a probar con la llave publishable (anon),

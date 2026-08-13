@@ -1,58 +1,8 @@
-import { createHmac, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { env } from '$env/dynamic/private';
 import { ErrorApi } from './respuestas.js';
 
-const scrypt = promisify(scryptCb);
-
-// ============================================================
-//  Contraseñas — scrypt (viene en Node, no hace falta bcrypt)
-//  Formato guardado en usuarios.password_hash:
-//    scrypt$<N>$<r>$<p>$<salt_hex>$<hash_hex>
-// ============================================================
-
-const SCRYPT = { N: 16384, r: 8, p: 1, largoHash: 32, largoSalt: 16 };
-
-/** @param {string} password */
-export async function hashearPassword(password) {
-	const salt = randomBytes(SCRYPT.largoSalt);
-	const hash = /** @type {Buffer} */ (
-		await scrypt(password.normalize('NFKC'), salt, SCRYPT.largoHash, {
-			N: SCRYPT.N,
-			r: SCRYPT.r,
-			p: SCRYPT.p,
-			maxmem: 64 * 1024 * 1024
-		})
-	);
-	return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('hex'), hash.toString('hex')].join('$');
-}
-
-/**
- * Compara en tiempo constante para no filtrar información por el tiempo
- * de respuesta.
- * @param {string} password
- * @param {string} guardado
- */
-export async function verificarPassword(password, guardado) {
-	try {
-		const [algoritmo, n, r, p, saltHex, hashHex] = String(guardado).split('$');
-		if (algoritmo !== 'scrypt') return false;
-
-		const salt = Buffer.from(saltHex, 'hex');
-		const esperado = Buffer.from(hashHex, 'hex');
-		const calculado = /** @type {Buffer} */ (
-			await scrypt(password.normalize('NFKC'), salt, esperado.length, {
-				N: Number(n),
-				r: Number(r),
-				p: Number(p),
-				maxmem: 64 * 1024 * 1024
-			})
-		);
-		return calculado.length === esperado.length && timingSafeEqual(calculado, esperado);
-	} catch {
-		return false;
-	}
-}
+export { hashearPassword, verificarPassword } from './password.js';
 
 // ============================================================
 //  JWT (HS256) firmado a mano con HMAC-SHA256

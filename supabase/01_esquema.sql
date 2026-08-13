@@ -4,8 +4,15 @@
 --    AUTO_INCREMENT      -> GENERATED ALWAYS AS IDENTITY
 --    ENUM('a','b')       -> CREATE TYPE ... AS ENUM
 --    DECIMAL             -> NUMERIC
---    TIMESTAMP/DATETIME  -> TIMESTAMPTZ (con zona horaria)
+--    TIMESTAMP/DATETIME  -> TIMESTAMP
 --    TINYINT             -> SMALLINT
+--
+--  Los nombres de los tipos ENUM (rol_usuario, tipo_unidad, tipo_pago,
+--  estado_venta) son los que YA existen en el proyecto de Supabase.
+--
+--  Todo el archivo es idempotente (IF NOT EXISTS): si ya tienes las
+--  tablas creadas con datos, este script NO las toca ni las borra.
+--  Sobre una base ya poblada sólo agrega índices, vistas y activa RLS.
 --
 --  Ejecutar en: Supabase Dashboard -> SQL Editor
 --  Orden: 01_esquema.sql -> 02_funciones.sql -> 03_seed.sql (opcional)
@@ -20,12 +27,12 @@ begin
     create type rol_usuario as enum ('admin', 'cajero', 'cliente');
   end if;
 
-  if not exists (select 1 from pg_type where typname = 'unidad_medida') then
-    create type unidad_medida as enum ('pieza', 'kg', 'litro', 'paquete');
+  if not exists (select 1 from pg_type where typname = 'tipo_unidad') then
+    create type tipo_unidad as enum ('pieza', 'kg', 'litro', 'paquete');
   end if;
 
-  if not exists (select 1 from pg_type where typname = 'metodo_pago') then
-    create type metodo_pago as enum ('efectivo', 'tarjeta', 'transferencia');
+  if not exists (select 1 from pg_type where typname = 'tipo_pago') then
+    create type tipo_pago as enum ('efectivo', 'tarjeta', 'transferencia');
   end if;
 
   if not exists (select 1 from pg_type where typname = 'estado_venta') then
@@ -44,7 +51,7 @@ create table if not exists usuarios (
   password_hash varchar(255)  not null,
   rol           rol_usuario   not null default 'cajero',
   activo        boolean       not null default true,
-  creado_en     timestamptz   not null default now()
+  creado_en     timestamp     not null default current_timestamp
 );
 
 -- El email se guarda siempre en minúsculas para que el UNIQUE sea real
@@ -59,7 +66,9 @@ create table if not exists categorias (
   descripcion varchar(255)
 );
 
-create unique index if not exists idx_categorias_nombre on categorias (lower(nombre));
+-- Índice normal, no único: si ya tienes categorías con nombres repetidos
+-- un índice único abortaría el script.
+create index if not exists idx_categorias_nombre on categorias (lower(nombre));
 
 -- ------------------------------------------------------------
 -- productos
@@ -74,7 +83,7 @@ create table if not exists productos (
   precio_venta  numeric(10,2)  not null,
   stock_actual  numeric(10,3)  not null default 0.000,
   stock_minimo  numeric(10,3)  not null default 5.000,
-  unidad_medida unidad_medida  not null default 'pieza',
+  unidad_medida tipo_unidad  not null default 'pieza',
   activo        boolean        not null default true,
   constraint fk_productos_categoria foreign key (categoria_id) references categorias (id),
   constraint chk_productos_precio_compra check (precio_compra >= 0),
@@ -95,7 +104,7 @@ create table if not exists opiniones_producto (
   usuario_id   bigint    not null,
   calificacion smallint  not null check (calificacion between 1 and 5),
   comentario   text,
-  creado_en    timestamptz not null default now(),
+  creado_en    timestamp   not null default current_timestamp,
   constraint fk_opiniones_producto foreign key (producto_id) references productos (id) on delete cascade,
   constraint fk_opiniones_usuario  foreign key (usuario_id)  references usuarios  (id) on delete cascade
 );
@@ -112,7 +121,7 @@ create table if not exists compras (
   proveedor      varchar(150),
   numero_factura varchar(50),
   total          numeric(12,2)  not null,
-  fecha_compra   timestamptz    not null default now(),
+  fecha_compra   timestamp      not null default current_timestamp,
   constraint fk_compras_usuario foreign key (usuario_id) references usuarios (id)
 );
 
@@ -143,11 +152,11 @@ create table if not exists ventas (
   id              bigint generated always as identity primary key,
   usuario_id      bigint        not null,
   total           numeric(12,2) not null,
-  metodo_pago     metodo_pago   not null default 'efectivo',
+  metodo_pago     tipo_pago     not null default 'efectivo',
   monto_recibido  numeric(12,2),
   cambio_devuelto numeric(12,2),
   estado          estado_venta  not null default 'completada',
-  fecha_venta     timestamptz   not null default now(),
+  fecha_venta     timestamp     not null default current_timestamp,
   constraint fk_ventas_usuario foreign key (usuario_id) references usuarios (id)
 );
 
